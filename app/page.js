@@ -682,27 +682,32 @@ export default function Home() {
         if (r) {
           merged = {
             ...merged,
-            title: merged.title || r.name || "",
-            organizer: merged.organizer || r.organizer || "",
-            prize: merged.prize || r.prize || "",
-            deadline: merged.deadline || r.deadline || "",
-            track: merged.track || r.tracks || "",
+            title: r.name || merged.title || "",
+            organizer: (r.organizer && !r.organizer.includes(".")) ? r.organizer : (merged.organizer || r.organizer || ""),
+            prize: r.prize || merged.prize || "",
+            deadline: r.deadline || merged.deadline || "",
+            track: r.tracks || merged.track || "",
             summary: r.summary || merged.summary || "",
-            coverUrl: merged.coverUrl || r.cover || "",
+            coverUrl: r.cover || merged.coverUrl || "",
           };
           if (r.xHandle) sourcesUsed.push(`Official X: ${r.xHandle}`);
+          for (const src of r.sourcesUsed || []) if (!sourcesUsed.includes(src)) sourcesUsed.push(src);
+          merged.uncertainFields = r.uncertainFields || [];
+          merged.missingFields = r.missingFields || [];
+          merged.deadlineNote = r.deadlineNote || "";
         }
       } catch { /* candidate details still fill the form */ }
     }
-    const missing = [];
-    if (!merged.deadline) missing.push("Deadline could not be confirmed, please set it from the official page.");
-    if (!merged.prize) missing.push("Prize could not be confirmed, add it if the official page lists one.");
+    const missing = [...(merged.missingFields || [])];
+    if (!merged.deadline && !missing.some((x) => /deadline/i.test(x))) missing.push("Deadline could not be confirmed, please set it from the official page.");
+    if (!merged.prize && !missing.some((x) => /prize/i.test(x))) missing.push("Prize could not be confirmed, add it if the official page lists one.");
+    if (!merged.track && !missing.some((x) => /track/i.test(x))) missing.push("Tracks could not be confirmed from official sources.");
     setLookup({
-      sourceLabel: c.source === "Link" ? "the official link you pasted" : `${c.source} and the official page`,
+      sourceLabel: c.source === "Link" ? "the official link, its linked pages and organiser announcements" : `${c.source}, the official page and organiser announcements`,
       sourcesUsed,
-      uncertainFields: [],
+      uncertainFields: merged.uncertainFields || [],
       missingFields: missing,
-      deadlineNote: merged.deadline ? "Always confirm the exact closing time on the official page." : "",
+      deadlineNote: merged.deadlineNote || (merged.deadline ? "Always confirm the exact closing time on the official page." : ""),
     });
     setForm({
       ...emptyForm,

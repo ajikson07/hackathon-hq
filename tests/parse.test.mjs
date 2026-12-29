@@ -29,3 +29,31 @@ test("public lookup URL guard blocks local and private targets", () => {
   assert.equal(isPublicHttpUrl("http://192.168.1.1/"), false);
   assert.equal(isPublicHttpUrl("file:///etc/passwd"), false);
 });
+
+import { findTracks, htmlToText } from "../lib/parse.mjs";
+import { parseBraveResults } from "../lib/search.mjs";
+test("official X prize breakdown is summed, not left blank", () => {
+  assert.equal(findPrize("Submission Prize Pool: $1,500 to 1st $700 to 2nd $250 to 3rd"), "$2,450 total ($1,500 / $700 / $250)");
+  assert.match(findPrize("offering $65,000 in base prizes"), /\$65,000/);
+  assert.match(findPrize("2,750 USDT in builder prizes"), /2,750 USDT/);
+});
+test("deadline ranges and key dates are extracted", () => {
+  assert.equal(findDeadline("runs online from December 15, 2026 to January 15, 2027"), "2027-01-15");
+  assert.equal(findDeadline("11 to 17 January 2027 · Online"), "2027-01-17");
+  assert.equal(findDeadline("17 January · 16:00 UTC · Registration and submissions close"), "2027-01-17");
+  assert.equal(findDeadline("January 15, 2027 at 23:59 Hackathon ends: Submissions closed"), "2027-01-15T23:59:00Z");
+});
+test("tracks from official copy", () => {
+  assert.match(findTracks("Choose to build in nine tracks, offering $65,000 in base prizes: NEAR Intents, Zama, AnomaPay and Nym."), /NEAR Intents/);
+  assert.match(findTracks("For our third round, we're giving builders three ways to get involved: Build a mini-game featuring Lofi Ship an AI product Free entry: build anything"), /mini-game/);
+});
+test("structured data text is searchable", () => {
+  const html = `<script type="application/ld+json">{"name":"X Hackathon","prize":"$5,000 in prizes","endDate":"2027-02-01"}</script>`;
+  assert.match(htmlToText(html), /\$5,000/);
+});
+test("Brave snippet parsing keeps official X evidence", () => {
+  const html = `<div class="snippet svelte-x" data-type="web"><cite>https://x.com <span>› lofitheyeti</span></cite><div class="title search-snippet-title" title="Lofi The Yeti (@lofitheyeti) on X">x</div><div class="generic-snippet"><span>Prize Pool: $1,500 to 1st $700 to 2nd $250 to 3rd</span></div></div>`;
+  const r = parseBraveResults(html);
+  assert.equal(r[0].link, "https://x.com/lofitheyeti");
+  assert.match(r[0].snippet, /Prize Pool/);
+});
