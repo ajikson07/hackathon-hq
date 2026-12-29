@@ -33,17 +33,20 @@ labels this clearly at the top.
 3. Open Authentication, then Providers, and make sure Email is enabled.
    This site uses email sign in links, so users do not need passwords.
 4. Open Authentication, then URL Configuration. Set Site URL to your live
-   site address, and add the same address under Redirect URLs. Add
-   `http://localhost:3000` too while testing locally.
-5. Open Project Settings, then API. Copy the Project URL, the anon public
-   key, and the service role key.
+   site address, and add the same exact address under Redirect URLs. Add
+   `http://localhost:3000` too while testing locally. The sign in link
+   returns to the site origin, so that exact origin must be allowlisted.
+5. Open Project Settings, then API Keys. Copy the Project URL and the
+   anon public key, or the newer publishable key if that is what your
+   project shows. Also copy the service role key, or the newer secret key
+   if that is what your project shows.
 6. Create `.env.local` next to `package.json` using `.env.example`:
 
 ```bash
 NEXT_PUBLIC_SUPABASE_URL=https://your-project-ref.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-public-key
+NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-or-publishable-key
 ADMIN_EMAILS=your-own-email@example.com
-SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
+SUPABASE_SERVICE_ROLE_KEY=your-service-role-or-secret-key
 ```
 
 `ADMIN_EMAILS` is the admin allowlist. Put only the owner email there.

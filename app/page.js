@@ -64,7 +64,11 @@ export default function Home() {
   }, []);
   const loadRemote = useCallback(async () => {
     const { data, error } = await supabase.from("hackathons").select("*").order("deadline", { ascending: true, nullsFirst: false });
-    if (!error) setItems(data || []);
+    if (error) {
+      setNotice("You are signed in, but your saved board could not be loaded from the database yet. Please refresh, and check the Supabase table setup if this continues.");
+      return;
+    }
+    setItems(data || []);
   }, []);
 
   useEffect(() => {
@@ -97,7 +101,8 @@ export default function Home() {
     e.preventDefault();
     if (!supabaseConfigured) return;
     const { error } = await supabase.auth.signInWithOtp({
-      email, options: { emailRedirectTo: window.location.origin },
+      email: email.trim().toLowerCase(),
+      options: { emailRedirectTo: window.location.origin, shouldCreateUser: true },
     });
     setNotice(error ? error.message : "Check your email for a sign in link. It brings you straight back here.");
   }
@@ -105,8 +110,20 @@ export default function Home() {
 
   async function persist(item) {
     if (user && supabaseConfigured) {
-      const row = { ...item, deadline: item.deadline || null, user_id: user.id };
-      delete row.id; delete row.created_at; delete row.updated_at;
+      const row = {
+        name: item.name || "",
+        organizer: item.organizer || "",
+        link: item.link || "",
+        cover: item.cover || "",
+        summary: item.summary || "",
+        prize: item.prize || "",
+        tracks: item.tracks || "",
+        deadline: item.deadline || null,
+        status: item.status || "watching",
+        checklist: Array.isArray(item.checklist) ? item.checklist : [],
+        notes: item.notes || "",
+        user_id: user.id,
+      };
       if (item.id && !String(item.id).startsWith("local-")) {
         const { data, error } = await supabase.from("hackathons").update(row).eq("id", item.id).select().single();
         if (error) throw error;
@@ -127,7 +144,8 @@ export default function Home() {
   async function remove(item) {
     if (!confirm(`Remove ${item.name} from your board?`)) return;
     if (user && supabaseConfigured && !String(item.id).startsWith("local-")) {
-      await supabase.from("hackathons").delete().eq("id", item.id);
+      const { error } = await supabase.from("hackathons").delete().eq("id", item.id);
+      if (error) { alert(error.message || "Could not remove it. Please try again."); return; }
       setItems((prev) => prev.filter((p) => p.id !== item.id));
     } else saveLocal(items.filter((p) => p.id !== item.id));
   }

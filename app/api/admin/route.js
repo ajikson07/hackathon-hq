@@ -15,13 +15,13 @@ async function requireAdmin(req) {
   const service = process.env.SUPABASE_SERVICE_ROLE_KEY;
   const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
   if (!url || !anon || !token) return { error: "Sign in first.", status: 401 };
-  const asUser = createClient(url, anon, { global: { headers: { Authorization: `Bearer ${token}` } } });
+  const asUser = createClient(url, anon, { auth: { persistSession: false, autoRefreshToken: false } });
   const { data, error } = await asUser.auth.getUser(token);
   if (error || !data?.user) return { error: "Sign in first.", status: 401 };
   const email = (data.user.email || "").toLowerCase();
   if (!adminEmails().includes(email)) return { error: "This account is not an admin.", status: 403, email };
   if (!service) return { error: "Admin is recognised, but SUPABASE_SERVICE_ROLE_KEY is not set on the server yet.", status: 501, email, isAdmin: true };
-  return { email, isAdmin: true, admin: createClient(url, service, { auth: { persistSession: false } }) };
+  return { email, isAdmin: true, admin: createClient(url, service, { auth: { persistSession: false, autoRefreshToken: false } }) };
 }
 
 export async function GET(req) {
@@ -32,6 +32,7 @@ export async function GET(req) {
     ctx.admin.auth.admin.listUsers({ perPage: 1000 }),
   ]);
   if (error) return NextResponse.json({ isAdmin: true, error: error.message }, { status: 500 });
+  if (usersRes.error) return NextResponse.json({ isAdmin: true, error: usersRes.error.message }, { status: 500 });
   const users = usersRes.data?.users || [];
   const byStatus = {};
   for (const r of rows || []) byStatus[r.status] = (byStatus[r.status] || 0) + 1;
