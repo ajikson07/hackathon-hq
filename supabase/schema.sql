@@ -11,9 +11,12 @@ create table if not exists public.hackathons (
   summary text default '',
   prize text default '',
   tracks text default '',
-  deadline date,
+  track text default '',
+  project_name text default '',
+  cover_image_url text default '',
+  deadline timestamptz,
   status text not null default 'watching'
-    check (status in ('watching','building','submitted','done')),
+    check (status in ('watching','building','submitted','won','closed')),
   checklist jsonb not null default '[]'::jsonb,
   notes text default '',
   created_at timestamptz not null default now(),
@@ -60,3 +63,28 @@ create policy "own rows delete" on public.hackathons
 
 create index if not exists hackathons_user_deadline_idx
   on public.hackathons (user_id, deadline);
+
+-- Restore migration for databases created with the earlier schema.
+-- Safe to run more than once. Run the whole file in the SQL Editor.
+alter table public.hackathons add column if not exists track text default '';
+alter table public.hackathons add column if not exists project_name text default '';
+alter table public.hackathons add column if not exists cover_image_url text default '';
+update public.hackathons set track = tracks where coalesce(track, '') = '' and coalesce(tracks, '') <> '';
+update public.hackathons set cover_image_url = cover where coalesce(cover_image_url, '') = '' and coalesce(cover, '') <> '';
+alter table public.hackathons drop constraint if exists hackathons_status_check;
+update public.hackathons set status = 'closed' where status = 'done';
+alter table public.hackathons
+  add constraint hackathons_status_check
+  check (status in ('watching','building','submitted','won','closed'));
+do $$
+begin
+  if exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'hackathons'
+      and column_name = 'deadline' and data_type = 'date'
+  ) then
+    alter table public.hackathons
+      alter column deadline type timestamptz
+      using (deadline::timestamp + interval '23 hours 59 minutes') at time zone 'UTC';
+  end if;
+end $$;

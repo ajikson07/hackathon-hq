@@ -3,7 +3,10 @@
 One platform for everyone. Anyone can open the site, search for a hackathon
 by name or paste its official link, review the auto filled details, and save
 it to their own board. Users sign in with their email, so their board follows
-them across phones and computers. The site owner is the only admin and gets
+them across phones and computers. Guests can browse and keep a board on
+that device only. Boards can be exported and imported as JSON, including
+board files exported from the original Hackathon HQ, preserving statuses
+(watching, building, submitted, won, closed), covers and checklist progress. The site owner is the only admin and gets
 an admin view to see users and saved hackathons across the platform.
 
 Search and auto fill run on public sources that work for every visitor:
