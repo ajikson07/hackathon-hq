@@ -2,18 +2,14 @@
 import { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle, ArrowLeft, CalendarClock, CheckCircle2, ChevronDown, ChevronLeft,
-  ChevronRight, Download, ExternalLink, Flame, Link2, Loader2, LogOut, Pause, Pencil,
+  ChevronRight, Download, ExternalLink, Flame, Link2, Loader2, Pause, Pencil,
   Play, Plus, Search, ShieldCheck, Sparkles, Timer, Trash2, Trophy, Upload, X,
 } from "lucide-react";
-import { supabase, supabaseConfigured } from "../lib/supabase";
-import {
-  STATUSES, DEFAULT_CHECKLIST, uid, sanitizeBoard, fromRow, toRow, toLegacyRow,
-  isSchemaMismatch,
-} from "../lib/board.mjs";
+import { STATUSES, DEFAULT_CHECKLIST, uid, sanitizeBoard } from "../lib/board.mjs";
 
-// Hackathon HQ, restored to the original design Ajikson loved, now backed by
-// Supabase: sign in with your email and your board follows you across devices.
-// Guests can still browse and keep a board on this device only.
+// Hackathon HQ, restored to the original design Ajikson loved.
+// No account: the board is saved in this browser on this device only,
+// with JSON export and import to back it up or move it to another device.
 
 const BOARD_KEY = "hackathon-hq-public-board-v1";
 
@@ -339,10 +335,6 @@ function ChecklistBlock({ h, newLabel, onNewLabel, onToggle, onAdd, onRemoveItem
 export default function Home() {
   const [hackathons, setHackathons] = useState([]);
   const [loaded, setLoaded] = useState(false);
-  const [user, setUser] = useState(null);
-  const [email, setEmail] = useState("");
-  const [authBusy, setAuthBusy] = useState(false);
-  const [admin, setAdmin] = useState(null);
   const [storageNote, setStorageNote] = useState("");
   const [now, setNow] = useState(() => Date.now());
   const [filter, setFilter] = useState("all");
@@ -368,65 +360,20 @@ export default function Home() {
   const [pendingImport, setPendingImport] = useState(null);
   const [importing, setImporting] = useState(false);
   const importInput = useRef(null);
-  const userRef = useRef(null);
-  userRef.current = user;
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 20000);
     return () => clearInterval(t);
   }, []);
 
-  async function loadRemote() {
-    const { data, error } = await supabase
-      .from("hackathons").select("*")
-      .order("deadline", { ascending: true, nullsFirst: false });
-    if (error) {
-      setNotice("You are signed in, but your saved board could not be loaded from the database yet. Please refresh, and check the Supabase table setup if this continues.");
-      return [];
-    }
-    const board = (data || []).map(fromRow).filter(Boolean);
-    setHackathons(board);
-    return board;
-  }
-
   useEffect(() => {
-    if (!supabaseConfigured) {
-      setHackathons(loadBoard());
-      setLoaded(true);
-      return;
-    }
-    let alive = true;
-    supabase.auth.getSession().then(async ({ data }) => {
-      if (!alive) return;
-      const u = data.session?.user || null;
-      setUser(u);
-      if (u) await loadRemote();
-      else setHackathons(loadBoard());
-      setLoaded(true);
-    });
-    const { data: sub } = supabase.auth.onAuthStateChange(async (_event, session) => {
-      const u = session?.user || null;
-      const was = userRef.current;
-      setUser(u);
-      if (u && u.id !== was?.id) {
-        const board = await loadRemote();
-        const local = loadBoard();
-        if (board.length === 0 && local.length > 0) {
-          setNotice(`Welcome back. Your account board is empty, and this device still has ${local.length} saved hackathon${local.length === 1 ? "" : "s"}. Use Import in the board panel below with an exported file, or add them again, so they are saved to your account.`);
-        }
-        setLoaded(true);
-      } else if (!u && was) {
-        setAdmin(null);
-        setHackathons(loadBoard());
-      }
-    });
-    return () => { alive = false; sub.subscription.unsubscribe(); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    setHackathons(loadBoard());
+    setLoaded(true);
   }, []);
 
-  // Guest board persists on this device only, exactly like the original.
+  // The board persists on this device only, exactly like the original.
   useEffect(() => {
-    if (!loaded || user) return;
+    if (!loaded) return;
     try {
       window.localStorage.setItem(BOARD_KEY, JSON.stringify({
         app: "hackathon-hq", version: 1, hackathons,
@@ -435,48 +382,7 @@ export default function Home() {
     } catch {
       setStorageNote("This browser could not save your board just now, so changes may be lost when you close the page. Export your board below to keep a copy.");
     }
-  }, [hackathons, loaded, user]);
-
-  // Admin view is checked on the server against the owner allowlist.
-  useEffect(() => {
-    if (!user || !supabaseConfigured) { setAdmin(null); return; }
-    (async () => {
-      const { data } = await supabase.auth.getSession();
-      const token = data.session?.access_token;
-      if (!token) return;
-      const res = await fetch("/api/admin", { headers: { Authorization: `Bearer ${token}` } });
-      const body = await res.json().catch(() => ({}));
-      if (body.isAdmin) setAdmin(body);
-    })();
-  }, [user, hackathons.length]);
-
-  async function signIn(e) {
-    e.preventDefault();
-    if (!supabaseConfigured || authBusy) return;
-    setAuthBusy(true);
-    const { error } = await supabase.auth.signInWithOtp({
-      email: email.trim().toLowerCase(),
-      options: { emailRedirectTo: window.location.origin, shouldCreateUser: true },
-    });
-    setAuthBusy(false);
-    setNotice(error ? error.message : "Check your email for a sign in link. It brings you straight back here, and your board will be saved to your account.");
-  }
-  async function signOut() {
-    await supabase.auth.signOut();
-    setNotice("Signed out. You are browsing as a guest, so saves stay on this device until you sign in again.");
-  }
-
-  async function persistRemote(entry, isNew) {
-    const run = async (row) => isNew
-      ? supabase.from("hackathons").insert(row).select().single()
-      : supabase.from("hackathons").update(row).eq("id", entry.id).select().single();
-    let { data, error } = await run(toRow(entry, user.id));
-    if (error && isSchemaMismatch(error)) {
-      ({ data, error } = await run(toLegacyRow(entry, user.id)));
-    }
-    if (error) throw error;
-    return fromRow(data) || entry;
-  }
+  }, [hackathons, loaded]);
 
   async function saveHackathon() {
     setSaving(true);
@@ -492,21 +398,12 @@ export default function Home() {
       if (editing) {
         const next = { ...editing, ...fields };
         setHackathons((board) => board.map((h) => (h.id === editing.id ? next : h)));
-        if (user) {
-          const saved = await persistRemote(next, false);
-          setHackathons((board) => board.map((h) => (h.id === saved.id ? saved : h)));
-        }
       } else {
         const entry = {
           id: uid(), ...fields,
           checklist: DEFAULT_CHECKLIST.map((label) => ({ id: uid(), label, done: false })),
         };
-        if (user) {
-          const saved = await persistRemote(entry, true);
-          setHackathons((board) => [...board, saved]);
-        } else {
-          setHackathons((board) => [...board, entry]);
-        }
+        setHackathons((board) => [...board, entry]);
       }
       const wasEditing = !!editing;
       setSheetOpen(false); setEditing(null); setForm(emptyForm); setLookup(null);
@@ -515,40 +412,19 @@ export default function Home() {
         : "Hackathon added to your board, with its submission checklist ready.");
     } catch (err) {
       setFormError(err?.message || "Could not save just now, please check the deadline and try again.");
-      if (user) loadRemote();
     } finally {
       setSaving(false);
     }
   }
 
-  async function updateHackathon(id, patch) {
-    const current = hackathons.find((h) => h.id === id);
-    if (!current) return;
-    const next = { ...current, ...patch };
-    setHackathons((board) => board.map((h) => (h.id === id ? next : h)));
-    if (user) {
-      try {
-        const saved = await persistRemote(next, false);
-        setHackathons((board) => board.map((h) => (h.id === saved.id ? saved : h)));
-      } catch (err) {
-        setNotice(err?.message || "That change could not be saved to your account. Please try again.");
-        loadRemote();
-      }
-    }
+  function updateHackathon(id, patch) {
+    setHackathons((board) => board.map((h) => (h.id === id ? { ...h, ...patch } : h)));
   }
 
-  async function removeHackathon(id) {
+  function removeHackathon(id) {
     const target = hackathons.find((h) => h.id === id);
     setHackathons((board) => board.filter((h) => h.id !== id));
     setConfirmDelete(null); setDetailId(null); setExpanded(null);
-    if (user) {
-      const { error } = await supabase.from("hackathons").delete().eq("id", id);
-      if (error) {
-        setNotice(error.message || "Could not remove it from your account. Please try again.");
-        loadRemote();
-        return;
-      }
-    }
     setNotice(`Removed ${target ? target.name : "it"} from your board.`);
   }
 
@@ -607,29 +483,16 @@ export default function Home() {
     }
   }
 
-  async function confirmImport() {
+  function confirmImport() {
     if (!pendingImport || importing) return;
     setImporting(true);
     try {
-      if (user) {
-        const { error: delError } = await supabase
-          .from("hackathons").delete().eq("user_id", user.id);
-        if (delError) throw delError;
-        const saved = [];
-        for (const entry of pendingImport) {
-          saved.push(await persistRemote({ ...entry, id: uid() }, true));
-        }
-        setHackathons(saved);
-        setNotice(`Board imported to your account: ${saved.length} hackathon${saved.length === 1 ? "" : "s"}, with statuses, covers and checklists preserved. It will follow you on any device you sign in on.`);
-      } else {
-        setHackathons(pendingImport);
-        setNotice(`Board imported: ${pendingImport.length} hackathon${pendingImport.length === 1 ? "" : "s"} now on this device. Sign in to save it to your account.`);
-      }
+      setHackathons(pendingImport);
+      setNotice(`Board imported: ${pendingImport.length} hackathon${pendingImport.length === 1 ? "" : "s"} now saved in this browser on this device.`);
       setDetailId(null); setExpanded(null); setConfirmDelete(null);
       setPendingImport(null);
     } catch (err) {
-      setNotice(err?.message || "Import could not finish. Your board was reloaded from your account, please check it and try again.");
-      if (user) loadRemote();
+      setNotice(err?.message || "Import could not finish, so your current board was kept. Please check the file and try again.");
     } finally {
       setImporting(false);
     }
@@ -782,40 +645,10 @@ export default function Home() {
     <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
       <header className="sticky top-0 z-20 pt-safe backdrop-blur-md"
         style={{ background: "color-mix(in srgb, var(--bg) 88%, transparent)", borderBottom: "1px solid var(--border)" }}>
-        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3">
+        <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-4 py-3">
           <Wordmark />
-          <div className="order-3 flex w-full flex-wrap items-center gap-2 sm:order-2 sm:w-auto">
-            {user ? (
-              <>
-                <span className="hidden max-w-[220px] truncate text-sm font-semibold text-[var(--dim)] sm:inline">{user.email}</span>
-                {admin && (
-                  <a href="#admin" className="inline-flex items-center rounded-full px-3.5 py-2.5 text-sm font-bold text-[var(--dim)]" style={{ border: "1px solid var(--border)" }}>Admin</a>
-                )}
-                <button type="button" onClick={signOut}
-                  className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-2.5 text-sm font-bold text-[var(--dim)]" style={{ border: "1px solid var(--border)" }}>
-                  <LogOut size={15} aria-hidden /> Sign out
-                </button>
-              </>
-            ) : supabaseConfigured ? (
-              <form onSubmit={signIn} className="flex min-w-0 flex-1 items-center gap-2 sm:flex-none">
-                <label className="sr-only" htmlFor="hq-email">Your email</label>
-                <input id="hq-email" type="email" required placeholder="Your email"
-                  value={email} onChange={(e) => setEmail(e.target.value)}
-                  className="min-w-0 flex-1 rounded-full bg-[var(--surface)] px-4 py-2.5 text-sm outline-none placeholder:text-[var(--dim)] sm:w-52 sm:flex-none"
-                  style={{ border: "1px solid var(--border)" }} />
-                <button type="submit" disabled={authBusy}
-                  className="rounded-full px-4 py-2.5 text-sm font-bold disabled:opacity-60"
-                  style={{ background: "var(--ink)", color: "var(--lime)" }}>
-                  {authBusy ? "Sending…" : "Sign in"}
-                </button>
-              </form>
-            ) : (
-              <span className="rounded-full px-3.5 py-2.5 text-sm font-bold text-[var(--dim)]" style={{ border: "1px solid var(--border)" }}>Local demo mode</span>
-            )}
-
-          </div>
             <button type="button" onClick={openAdd}
-              className="order-2 ml-auto inline-flex shrink-0 sm:order-3 sm:ml-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-2.5 text-sm font-bold sm:gap-2 sm:px-5 sm:text-base"
+              className="ml-auto inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-2.5 text-sm font-bold sm:gap-2 sm:px-5 sm:text-base"
               style={{ background: "var(--accent)", color: "var(--on-accent)" }}>
               <Plus size={18} aria-hidden /> Add hackathon
             </button>
@@ -848,11 +681,7 @@ export default function Home() {
               </p>
               <p className="mt-3 flex items-start gap-2 text-sm leading-relaxed text-white/60">
                 <ShieldCheck size={17} aria-hidden className="mt-0.5 shrink-0" style={{ color: "var(--lime)" }} />
-                {user
-                  ? "You are signed in, so your board is saved to your account and follows you across phones and computers. Only you can see or change your hackathons, notes and checklists."
-                  : supabaseConfigured
-                    ? "Sign in with your email above and your board is saved to your account, ready on any device. Browsing as a guest keeps saves on this device only, and you can export a backup file any time."
-                    : "Login is not switched on yet, so your board is saved in this browser, on this device only. Export it as a file any time to back it up or move it to another device."}
+                No account needed. Your board is saved in this browser, on this device only, so nobody else can see or change it. Export it as a file any time to back it up or move it to another device.
               </p>
               <div className="mt-5 flex flex-wrap gap-2">
                 <button type="button" onClick={openAdd} className="inline-flex items-center gap-2 rounded-full px-5 py-3 font-bold" style={{ background: "var(--lime)", color: "#16210f" }}>
@@ -1072,23 +901,19 @@ export default function Home() {
           </section>
         )}
 
-        <section aria-label="Your board and your account" className="mt-8 rounded-3xl bg-[var(--surface)] p-5 sm:p-6" style={{ border: "1px solid var(--border)" }}>
+        <section aria-label="Your board on this device" className="mt-8 rounded-3xl bg-[var(--surface)] p-5 sm:p-6" style={{ border: "1px solid var(--border)" }}>
           <h2 className="flex items-center gap-2 text-lg font-extrabold tracking-tight">
             <ShieldCheck size={20} aria-hidden style={{ color: "var(--accent)" }} />
-            {user ? "Your board follows you" : "Your board lives on this device"}
+            Your board lives on this device
           </h2>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[var(--dim)]">
-            {user
-              ? `You are signed in as ${user.email}, so your hackathons, notes, statuses and checklists are saved to your account and follow you across phones and computers. Only you can see or change your board. Export it as a JSON file any time to keep a backup, and import a board file here to restore it exactly, statuses, covers and checklist progress included.`
-              : supabaseConfigured
-                ? "You are browsing as a guest, so your hackathons, notes, statuses and checklists are saved in this browser, on this device only. Sign in with your email at the top and your board is saved to your account instead, ready on any device. Export your board as a JSON file to back it up, and import that file here, including a board exported from the original Hackathon HQ, to pick up exactly where you left off."
-                : "Login is not switched on yet, so your hackathons, notes, statuses and checklists are saved in this browser, on this device only. Export your board as a JSON file to back it up or move it to another device, and import that file there to pick up exactly where you left off."}
+            Your hackathons, notes, statuses and checklists are saved in this browser, on this device only. Nobody else can see or change your board, and clearing this browser’s site data will remove it. Export your board as a JSON file to back it up or move it to another device, and import that file here, including a board exported from the original Hackathon HQ, to pick up exactly where you left off.
           </p>
           {pendingImport ? (
             <div className="mt-4 rounded-2xl bg-[var(--surface2)] px-4 py-3" role="alertdialog" aria-label="Confirm board import">
               <p className="text-sm font-semibold leading-relaxed">
                 Importing will replace the {all.length} hackathon{all.length === 1 ? "" : "s"} on
-                {user ? " your account" : " this device"} with the {pendingImport.length} hackathon{pendingImport.length === 1 ? "" : "s"} in
+                this device with the {pendingImport.length} hackathon{pendingImport.length === 1 ? "" : "s"} in
                 that file, preserving their statuses, covers and checklist progress. Export your current board first if you want to keep it.
               </p>
               <div className="mt-3 flex flex-wrap gap-2">
@@ -1120,76 +945,6 @@ export default function Home() {
             aria-label="Choose a Hackathon HQ board file to import" onChange={onImportFile} />
         </section>
 
-        {admin && (
-          <section id="admin" aria-label="Admin" className="mt-8 rounded-3xl bg-[var(--surface)] p-5 sm:p-6" style={{ border: "1px solid var(--border)" }}>
-            <h2 className="flex items-center gap-2 text-lg font-extrabold tracking-tight">
-              <ShieldCheck size={20} aria-hidden style={{ color: "var(--violet)" }} /> Admin
-            </h2>
-            <p className="mt-2 text-sm text-[var(--dim)]">Signed in as {admin.email}. This view is only for the site owner.</p>
-            {admin.error && <p className="mt-3 rounded-xl bg-[var(--surface2)] px-4 py-3 text-sm font-semibold" style={{ color: "var(--amber)" }}>{admin.error}</p>}
-            {admin.stats && (
-              <>
-                <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-                  <div className="rounded-2xl bg-[var(--surface2)] px-4 py-3">
-                    <p className="font-mono text-2xl font-extrabold" style={{ color: "var(--violet)" }}>{admin.stats.users}</p>
-                    <p className="text-xs font-semibold text-[var(--dim)]">Registered users</p>
-                  </div>
-                  <div className="rounded-2xl bg-[var(--surface2)] px-4 py-3">
-                    <p className="font-mono text-2xl font-extrabold" style={{ color: "var(--coral)" }}>{admin.stats.hackathons}</p>
-                    <p className="text-xs font-semibold text-[var(--dim)]">Saved hackathons, all users</p>
-                  </div>
-                  {Object.entries(admin.stats.byStatus || {}).map(([k, v]) => (
-                    <div key={k} className="rounded-2xl bg-[var(--surface2)] px-4 py-3">
-                      <p className="font-mono text-2xl font-extrabold" style={{ color: STATUS_COLOR[k] || "var(--accent)" }}>{v}</p>
-                      <p className="text-xs font-semibold text-[var(--dim)]">{STATUS_LABEL[k] || k}</p>
-                    </div>
-                  ))}
-                </div>
-                <h3 className="mt-6 text-sm font-extrabold uppercase tracking-wide text-[var(--dim)]">Users</h3>
-                <div className="mt-2 overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead><tr className="text-left text-xs uppercase tracking-wide text-[var(--dim)]">
-                      <th className="py-2 pr-3">Email</th><th className="py-2 pr-3">Joined</th><th className="py-2">Last sign in</th>
-                    </tr></thead>
-                    <tbody>{(admin.users || []).map((u) => (
-                      <tr key={u.id} className="border-t" style={{ borderColor: "var(--border)" }}>
-                        <td className="py-2 pr-3 font-semibold">{u.email}</td>
-                        <td className="py-2 pr-3 text-[var(--dim)]">{u.created_at?.slice(0, 10)}</td>
-                        <td className="py-2 text-[var(--dim)]">{u.last_sign_in_at?.slice(0, 10) || "Never"}</td>
-                      </tr>
-                    ))}</tbody>
-                  </table>
-                </div>
-                <h3 className="mt-6 text-sm font-extrabold uppercase tracking-wide text-[var(--dim)]">All saved hackathons</h3>
-                <div className="mt-2 overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead><tr className="text-left text-xs uppercase tracking-wide text-[var(--dim)]">
-                      <th className="py-2 pr-3">Name</th><th className="py-2 pr-3">Status</th><th className="py-2 pr-3">Deadline</th><th className="py-2 pr-3">Owner</th><th className="py-2"></th>
-                    </tr></thead>
-                    <tbody>{(admin.hackathons || []).map((h) => (
-                      <tr key={h.id} className="border-t" style={{ borderColor: "var(--border)" }}>
-                        <td className="py-2 pr-3 font-semibold">{h.name}</td>
-                        <td className="py-2 pr-3" style={{ color: STATUS_COLOR[h.status] || "var(--dim)" }}>{STATUS_LABEL[h.status] || h.status}</td>
-                        <td className="py-2 pr-3 text-[var(--dim)]">{h.deadline ? String(h.deadline).slice(0, 10) : ""}</td>
-                        <td className="py-2 pr-3 text-[var(--dim)]">{(admin.users || []).find((u) => u.id === h.user_id)?.email || String(h.user_id).slice(0, 8)}</td>
-                        <td className="py-2">
-                          <button type="button" aria-label={`Delete ${h.name} for this user`}
-                            className="rounded-full px-3 py-1.5 text-sm font-bold" style={{ color: "var(--red)", border: "1px solid var(--border)" }}
-                            onClick={async () => {
-                              if (!confirm(`Delete ${h.name} for this user?`)) return;
-                              const { data } = await supabase.auth.getSession();
-                              await fetch(`/api/admin?id=${h.id}`, { method: "DELETE", headers: { Authorization: `Bearer ${data.session.access_token}` } });
-                              setAdmin((a) => ({ ...a, hackathons: a.hackathons.filter((x) => x.id !== h.id) }));
-                            }}>Delete</button>
-                        </td>
-                      </tr>
-                    ))}</tbody>
-                  </table>
-                </div>
-              </>
-            )}
-          </section>
-        )}
       </main>
 
       {detail && (

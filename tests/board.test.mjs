@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { sanitizeBoard, fromRow, toRow, toLegacyRow } from "../lib/board.mjs";
+import { sanitizeBoard } from "../lib/board.mjs";
 
 test("import accepts original export shape and preserves everything", () => {
   const board = sanitizeBoard({
@@ -44,32 +44,17 @@ test("import accepts original export shape and preserves everything", () => {
   assert.equal(board[1].status, "won");
 });
 
-test("row round trip keeps won/closed, project and cover", () => {
+test("legacy done status imports as closed and fields are preserved", () => {
   const [entry] = sanitizeBoard([{
-    name: "X", deadline: "2027-02-01T12:00:00Z", status: "closed",
+    name: "X", deadline: "2027-02-01T12:00:00Z", status: "done",
     projectName: "P", track: "AI", coverUrl: "https://e.com/c.png",
     checklist: [{ label: "A", done: true }],
   }]);
-  const row = toRow(entry, "user-1");
-  assert.equal(row.status, "closed");
-  assert.equal(row.project_name, "P");
-  const back = fromRow({ ...row, id: entry.id });
-  assert.equal(back.status, "closed");
-  assert.equal(back.projectName, "P");
-  assert.equal(back.coverUrl, "https://e.com/c.png");
-  assert.equal(back.checklist[0].done, true);
-});
-
-test("legacy row maps to old schema without crashing", () => {
-  const [entry] = sanitizeBoard([{
-    name: "X", deadline: "2027-02-01T12:00:00Z", status: "won", track: "AI",
-    checklist: [],
-  }]);
-  const row = toLegacyRow(entry, "user-1");
-  assert.equal(row.status, "done");
-  assert.equal(row.deadline, "2027-02-01");
-  assert.equal(row.tracks, "AI");
-  assert.equal("project_name" in row, false);
+  assert.equal(entry.status, "closed");
+  assert.equal(entry.projectName, "P");
+  assert.equal(entry.track, "AI");
+  assert.equal(entry.coverUrl, "https://e.com/c.png");
+  assert.equal(entry.checklist[0].done, true);
 });
 
 test("foreign files are rejected", () => {
