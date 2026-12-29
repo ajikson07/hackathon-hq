@@ -88,3 +88,20 @@ begin
       using (deadline::timestamp + interval '23 hours 59 minutes') at time zone 'UTC';
   end if;
 end $$;
+
+-- Durable researched-hackathon cache. Server routes write with the service
+-- role key only; no anon/authenticated access, so researched public facts
+-- are served through the API and cannot be poisoned by visitors.
+create table if not exists public.hackathon_research_cache (
+  cache_key text primary key,
+  name_key text default '',
+  result jsonb not null,
+  sources jsonb not null default '[]'::jsonb,
+  researched_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists hackathon_research_cache_name_idx
+  on public.hackathon_research_cache (name_key);
+alter table public.hackathon_research_cache enable row level security;
+grant all on table public.hackathon_research_cache to service_role;
+revoke all on table public.hackathon_research_cache from anon, authenticated;

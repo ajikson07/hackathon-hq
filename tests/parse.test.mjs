@@ -57,3 +57,23 @@ test("Brave snippet parsing keeps official X evidence", () => {
   assert.equal(r[0].link, "https://x.com/lofitheyeti");
   assert.match(r[0].snippet, /Prize Pool/);
 });
+
+import { parseBingResults, parseDuckHtmlResults } from "../lib/search.mjs";
+import { getCachedResearch, fillFromCache, cacheKeyForUrl } from "../lib/research-cache.mjs";
+test("Bing and DuckDuckGo HTML snippets parse as fallback routes", () => {
+  const bing = `<li class="b_algo"><h2><a href="https://x.com/lofitheyeti">Lofi on X</a></h2><p>Prize Pool: $1,500 to 1st $700 to 2nd $250 to 3rd</p></li>`;
+  assert.equal(parseBingResults(bing)[0].link, "https://x.com/lofitheyeti");
+  assert.match(parseBingResults(bing)[0].snippet, /\$1,500/);
+  const ddg = `<a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fx.com%2Flofitheyeti">Lofi</a><a class="result__snippet">CLAY Hackathon prize pool</a>`;
+  assert.equal(parseDuckHtmlResults(ddg)[0].link, "https://x.com/lofitheyeti");
+});
+test("seeded public research cache fills Clay blanks, never overwrites", async () => {
+  const cached = await getCachedResearch([cacheKeyForUrl("https://hackathon.lofitheyeti.com/")]);
+  assert.ok(cached);
+  assert.match(cached.entry.result.prize, /\$2,450 total/);
+  assert.equal(cached.entry.result.deadline, "2026-12-31");
+  assert.match(cached.entry.result.tracks, /Mini-game/);
+  const filled = fillFromCache({ prize: "", deadline: "", tracks: "", missingFields: ["Prize x", "Deadline x", "Tracks x"] }, cached.entry.result);
+  assert.match(filled.prize, /\$2,450/);
+  assert.equal(filled.missingFields.length, 0);
+});
